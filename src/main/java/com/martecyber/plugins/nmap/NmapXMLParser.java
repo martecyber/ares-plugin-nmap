@@ -1,5 +1,6 @@
 package com.martecyber.plugins.nmap;
 
+import com.martecyber.ares.imports.parsers.XmlRawCapture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.martecyber.ares.assets.AssetLinkType;
 import com.martecyber.ares.assets.AssetType;
@@ -111,7 +112,11 @@ public class NmapXMLParser implements ImportParser {
                 String title = "Open port " + port.port + "/" + port.proto.toLowerCase() +
                     (port.service != null ? " (" + port.service + ")" : "");
                 String raw;
-                try { raw = MAPPER.writeValueAsString(svcMeta); } catch (Exception e) { raw = "{}"; }
+                Object portElement = portElement(host, port);
+                Map<String, Object> portRaw = new LinkedHashMap<>(svcMeta);
+                portRaw.put("nmapPort", without(portElement, "script"));
+                portRaw.put("nmapHost", hostElement(host));
+                try { raw = MAPPER.writeValueAsString(portRaw); } catch (Exception e) { raw = "{}"; }
 
                 result.addDetection(new ParsedDetection(
                     title, "info", buildPortDescription(port), serviceId,
@@ -120,9 +125,8 @@ public class NmapXMLParser implements ImportParser {
                 // NSE script detections
                 for (Map.Entry<String, String> script : port.scripts.entrySet()) {
                     String scriptRaw;
-                    try { scriptRaw = MAPPER.writeValueAsString(
-                        Map.of("script", script.getKey(), "output", script.getValue()));
-                    } catch (Exception e) { scriptRaw = "{}"; }
+                    try { scriptRaw = MAPPER.writeValueAsString(scriptRaw(script, portElement, host)); }
+                    catch (Exception e) { scriptRaw = "{}"; }
                     result.addDetection(new ParsedDetection(
                         "NSE: " + script.getKey() + " on " + serviceId, "info",
                         script.getValue(), serviceId, "nmap-nse-" + script.getKey(), scriptRaw));
@@ -132,9 +136,8 @@ public class NmapXMLParser implements ImportParser {
             // ── Host-level script detections ─────────────────────────────────
             for (Map.Entry<String, String> script : host.hostScripts.entrySet()) {
                 String scriptRaw;
-                try { scriptRaw = MAPPER.writeValueAsString(
-                    Map.of("script", script.getKey(), "output", script.getValue()));
-                } catch (Exception e) { scriptRaw = "{}"; }
+                try { scriptRaw = MAPPER.writeValueAsString(scriptRaw(script, host.element, host)); }
+                catch (Exception e) { scriptRaw = "{}"; }
                 // detected_at = the IP (most specific known asset for the host)
                 result.addDetection(new ParsedDetection(
                     "NSE: " + script.getKey() + " on " + host.ip, "info",
@@ -143,6 +146,52 @@ public class NmapXMLParser implements ImportParser {
         }
 
         return result;
+    }
+
+    /** A script finding: its output, plus its structured {@code <elem>}/{@code <table>} form and
+     *  the port (or host) it ran against, exactly as nmap reported them. */
+    private Map<String, Object> scriptRaw(Map.Entry<String, String> script, Object scope, NmapHost host) {
+        Map<String, Object> raw = new LinkedHashMap<>();
+        raw.put("script", script.getKey());
+        raw.put("output", script.getValue());
+        Object source = scope == host.element ? child(host.element, "hostscript") : scope;
+        for (Object element : asList(child(source, "script"))) {
+            if (script.getKey().equals(child(element, "id"))) raw.put("nmapScript", element);
+        }
+        if (scope != host.element) raw.put("nmapPort", without(scope, "script"));
+        raw.put("nmapHost", hostElement(host));
+        return raw;
+    }
+
+    /** The host element without what belongs to other findings: its ports and host scripts. */
+    private static Object hostElement(NmapHost host) {
+        return without(without(host.element, "ports"), "hostscript");
+    }
+
+    /** Scripts are left to their own detections: the CVE ids a script lists would otherwise be
+     *  linked to the open port and to every other finding on it. */
+    private static Object without(Object element, String name) {
+        if (!(element instanceof Map<?, ?> map)) return element;
+        Map<Object, Object> copy = new LinkedHashMap<>(map);
+        copy.remove(name);
+        return copy;
+    }
+
+    private static Object portElement(NmapHost host, NmapPort port) {
+        for (Object element : asList(child(child(host.element, "ports"), "port"))) {
+            if (String.valueOf(port.port).equals(child(element, "portid"))
+                    && port.proto.equalsIgnoreCase(String.valueOf(child(element, "protocol")))) return element;
+        }
+        return null;
+    }
+
+    private static Object child(Object element, String name) {
+        return element instanceof Map<?, ?> map ? map.get(name) : null;
+    }
+
+    private static List<?> asList(Object value) {
+        if (value == null) return List.of();
+        return value instanceof List<?> list ? list : List.of(value);
     }
 
     /** Best hostname: user-type > PTR > NETBIOS from nbstat script output. */
@@ -163,13 +212,15 @@ public class NmapXMLParser implements ImportParser {
         NmapHost currentHost = null;
         NmapPort currentPort = null;
         boolean inHostScript = false;
+        XmlRawCapture hostCapture = null;
 
         while (r.hasNext()) {
             int ev = r.next();
+            if (hostCapture != null) hostCapture.accept(r, ev);
             if (ev == XMLStreamConstants.START_ELEMENT) {
                 String tag = r.getLocalName();
                 switch (tag) {
-                    case "host" -> currentHost = new NmapHost();
+                    case "host" -> { currentHost = new NmapHost(); hostCapture = new XmlRawCapture(r); }
                     case "address" -> {
                         if (currentHost != null) {
                             String type = r.getAttributeValue(null, "addrtype");
@@ -229,7 +280,7 @@ public class NmapXMLParser implements ImportParser {
                                 currentPort.scripts.put(id, out);
                             }
                         }
-                        consumeElement(r, "script");
+                        consumeElement(r, "script", hostCapture);
                     }
                 }
             } else if (ev == XMLStreamConstants.END_ELEMENT) {
@@ -240,7 +291,11 @@ public class NmapXMLParser implements ImportParser {
                     }
                     case "hostscript" -> inHostScript = false;
                     case "host" -> {
-                        if (currentHost != null) hosts.add(currentHost);
+                        if (currentHost != null) {
+                            if (hostCapture != null) currentHost.element = hostCapture.value();
+                            hosts.add(currentHost);
+                        }
+                        hostCapture = null;
                         currentHost = null;
                     }
                 }
@@ -265,10 +320,11 @@ public class NmapXMLParser implements ImportParser {
         return null;
     }
 
-    private void consumeElement(XMLStreamReader r, String tagName) throws Exception {
+    private void consumeElement(XMLStreamReader r, String tagName, XmlRawCapture capture) throws Exception {
         int depth = 1;
         while (r.hasNext() && depth > 0) {
             int ev = r.next();
+            if (capture != null) capture.accept(r, ev);
             if (ev == XMLStreamConstants.START_ELEMENT && tagName.equals(r.getLocalName())) depth++;
             else if (ev == XMLStreamConstants.END_ELEMENT && tagName.equals(r.getLocalName())) depth--;
         }
@@ -285,6 +341,7 @@ public class NmapXMLParser implements ImportParser {
     }
 
     private static class NmapHost {
+        Object element;
         String ip, mac, macVendor, status, userHostname, netbiosName;
         List<String> hostnames = new ArrayList<>();
         List<NmapPort> ports = new ArrayList<>();

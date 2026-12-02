@@ -4,7 +4,7 @@
   "displayName": "Nmap",
   "vendor": "Mart\u00edn Romera",
   "license": "Proprietary",
-  "description": "Agent-executed port/service scanner: declares the agent-tool spec ares-agent uses to build the nmap command, plus the ImportParser for its XML output.",
+  "description": "Agent-executed port/service scanner: declares the agent-tool spec ares-agent uses to build the nmap command, plus the ImportParser for its XML output. Requires ares-core 1.0.0-beta19 or later.",
   "sdkVersion": "1",
   "icon": "/img/sources/nmap.svg"
 }

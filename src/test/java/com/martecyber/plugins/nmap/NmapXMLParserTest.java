@@ -203,4 +203,22 @@ class NmapXMLParserTest {
             .findFirst()
             .orElseThrow(() -> new AssertionError("No detection with sourceTemplateId " + templateId));
     }
+
+    @org.junit.jupiter.api.Test
+    void rawDataKeepsThePortAndScriptExactlyAsReported() throws Exception {
+        String xml = "<nmaprun><host><status state=\"up\"/><address addr=\"10.0.0.1\" addrtype=\"ipv4\"/><ports>"
+            + "<port protocol=\"tcp\" portid=\"443\"><state state=\"open\" reason=\"syn-ack\"/>"
+            + "<service name=\"https\"><cpe>cpe:/a:x:y</cpe></service>"
+            + "<script id=\"ssl-cert\" output=\"o\"><elem key=\"sig\">sha256</elem></script></port></ports></host></nmaprun>";
+
+        var detections = new NmapXMLParser().parse(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8)).getDetections();
+
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var port = mapper.readTree(detections.get(0).getRawData()).path("nmapPort");
+        org.junit.jupiter.api.Assertions.assertEquals("syn-ack", port.path("state").path("reason").asText());
+        org.junit.jupiter.api.Assertions.assertTrue(port.path("script").isMissingNode());
+        org.junit.jupiter.api.Assertions.assertEquals("cpe:/a:x:y", port.path("service").path("cpe").asText());
+        var script = mapper.readTree(detections.get(1).getRawData()).path("nmapScript");
+        org.junit.jupiter.api.Assertions.assertEquals("sha256", script.path("elem").path("#text").asText());
+    }
 }

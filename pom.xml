@@ -28,7 +28,7 @@
         <spring-boot.version>3.5.7</spring-boot.version>
         <!-- Must match the version actually published to martecyber/ares-sdk's GitHub Packages
              (public, no credential needed to resolve it in CI). -->
-        <ares-sdk.version>1.0.0</ares-sdk.version>
+        <ares-sdk.version>1.0.0-beta5</ares-sdk.version>
     </properties>
 
     <!-- Read-only: resolves the ares-sdk dependency below from its own repo's public GitHub
