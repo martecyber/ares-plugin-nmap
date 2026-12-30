@@ -128,7 +128,7 @@ public class NmapXMLParser implements ImportParser {
                     try { scriptRaw = MAPPER.writeValueAsString(scriptRaw(script, portElement, host)); }
                     catch (Exception e) { scriptRaw = "{}"; }
                     result.addDetection(new ParsedDetection(
-                        "NSE: " + script.getKey() + " on " + serviceId, "info",
+                        "NSE: " + script.getKey(), "info",
                         script.getValue(), serviceId, "nmap-nse-" + script.getKey(), scriptRaw));
                 }
             }
@@ -140,7 +140,7 @@ public class NmapXMLParser implements ImportParser {
                 catch (Exception e) { scriptRaw = "{}"; }
                 // detected_at = the IP (most specific known asset for the host)
                 result.addDetection(new ParsedDetection(
-                    "NSE: " + script.getKey() + " on " + host.ip, "info",
+                    "NSE: " + script.getKey(), "info",
                     script.getValue(), host.ip, "nmap-nse-host-" + script.getKey(), scriptRaw));
             }
         }

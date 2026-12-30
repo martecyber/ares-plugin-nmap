@@ -136,7 +136,7 @@ class NmapXMLParserTest {
         ParseResult result = parse();
 
         ParsedDetection nse = detectionWithTemplate(result, "nmap-nse-http-title");
-        assertEquals("NSE: http-title on 10.0.0.1:80/tcp", nse.getTitle());
+        assertEquals("NSE: http-title", nse.getTitle());
         assertEquals("Example Domain", nse.getDescription());
         assertEquals("10.0.0.1:80/tcp", nse.getAssetIdentifier());
     }
@@ -161,7 +161,7 @@ class NmapXMLParserTest {
     void hostLevelScriptDetectionIsAttachedToTheIpNotTheInterface() throws Exception {
         ParseResult result = parse();
         ParsedDetection nbstat = detectionWithTemplate(result, "nmap-nse-host-nbstat");
-        assertEquals("NSE: nbstat on 10.0.0.1", nbstat.getTitle());
+        assertEquals("NSE: nbstat", nbstat.getTitle());
         assertEquals("10.0.0.1", nbstat.getAssetIdentifier());
     }
 
